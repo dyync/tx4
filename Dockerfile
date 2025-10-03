@@ -6,15 +6,19 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/workspace/TRELLIS:$PYTHONPATH
 ENV HF_HOME=/workspace/cache/huggingface
 ENV TORCH_HOME=/workspace/cache/torch
+ENV TZ=UTC
+
+# Set timezone
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 # Set working directory
 WORKDIR /workspace
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
-    python3.10 \
+    python3 \
     python3-pip \
-    python3.10-venv \
+    python3-venv \
     git \
     wget \
     curl \
@@ -29,16 +33,18 @@ RUN apt-get update && apt-get install -y \
     libgles2 \
     libopengl0 \
     freeglut3-dev \
-    nginx \
-    supervisor \
+    libxi-dev \
+    libxmu-dev \
+    libglu1-mesa-dev \
+    pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
 # Create Python virtual environment
-RUN python3.10 -m venv /opt/venv
+RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Upgrade pip and install wheel
-RUN pip install --upgrade pip wheel
+# Upgrade pip
+RUN pip install --upgrade pip setuptools wheel
 
 # Clone TRELLIS repository
 RUN git clone --recurse-submodules https://github.com/microsoft/TRELLIS.git /workspace/TRELLIS
@@ -54,35 +60,19 @@ RUN pip install \
     spconv-cu118 \
     nvdiffrast
 
-# Copy application files
+# Copy ALL application files
 COPY app.py .
 COPY preload_models.py .
-COPY entrypoint.sh .
-COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY nginx.conf /etc/nginx/sites-available/default
+COPY startup.sh .
 
 # Create necessary directories
-RUN mkdir -p \
-    /workspace/logs \
-    /workspace/videos \
-    /workspace/outputs \
-    /workspace/assets \
-    /workspace/cache/huggingface \
-    /workspace/cache/torch \
-    /var/log/supervisor
+RUN mkdir -p /workspace/logs /workspace/videos /workspace/outputs /workspace/assets
 
-# Preload models (optional - can be commented out for faster builds)
-# RUN python preload_models.py
+# Expose port
+EXPOSE 1370
 
-# Expose ports
-EXPOSE 1370 80
-
-# Set the entrypoint script as executable
-RUN chmod +x /workspace/entrypoint.sh
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=30s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:1370/health || exit 1
+# Set the startup script as executable
+RUN chmod +x /workspace/startup.sh
 
 # Start the application
-ENTRYPOINT ["/workspace/entrypoint.sh"]
+CMD ["/workspace/startup.sh"]
